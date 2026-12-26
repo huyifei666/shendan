@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#07131a" />
+  <title>Christmas Tree · 手势互动</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #e9fbf5;
+      --muted: #8fa9aa;
+      --glass: rgba(9, 27, 31, .58);
+      --line: rgba(175, 240, 217, .15);
+      --mint: #b6f4dd;
+      --gold: #ffc96b;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #061117; }
+    body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); }
+    .scene { position: relative; width: 100%; height: 100dvh; min-height: 560px; overflow: hidden; isolation: isolate; }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+    canvas.dragging { cursor: grabbing; }
+    .vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 42%, transparent 0 31%, rgba(3, 11, 16, .12) 60%, rgba(1, 7, 11, .8) 100%); z-index: 1; }
+    .topbar { position: absolute; z-index: 3; top: clamp(22px, 4vw, 44px); left: clamp(22px, 5vw, 74px); right: clamp(22px, 5vw, 74px); display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
+    .brand { display: flex; align-items: center; gap: 11px; letter-spacing: .11em; text-transform: uppercase; font-size: 11px; color: var(--muted); }
+    .brand-mark { width: 28px; height: 28px; border: 1px solid rgba(182,244,221,.46); border-radius: 50%; display: grid; place-items: center; color: var(--mint); font-size: 15px; box-shadow: 0 0 22px rgba(80, 223, 167, .16); }
+    .status { display: flex; align-items: center; gap: 8px; color: #a9d4c7; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+    .status i { width: 6px; height: 6px; background: #6de4ad; border-radius: 50%; box-shadow: 0 0 10px #6de4ad; }
+    .status.off i { background: #8fa9aa; box-shadow: none; }
+    .status.loading i { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+    .status.error i { background: #ed8f83; box-shadow: 0 0 10px #ed8f83; }
+    .headline { position: absolute; z-index: 3; top: 15%; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; width: 100%; }
+    h1 { margin: 0; font: 500 clamp(34px, 5.2vw, 68px)/.95 Georgia, "Times New Roman", serif; letter-spacing: -.045em; color: #f2fff9; text-shadow: 0 4px 26px rgba(115, 249, 191, .16); }
+    .subtitle { margin-top: 14px; color: var(--muted); font-size: 12px; letter-spacing: .2em; text-transform: uppercase; }
+    .hint { position: absolute; z-index: 3; bottom: clamp(92px, 13vh, 128px); left: 50%; transform: translateX(-50%); color: rgba(211, 238, 230, .62); font-size: 12px; letter-spacing: .07em; white-space: nowrap; pointer-events: none; }
+    .hint kbd { display: inline-block; padding: 5px 8px; margin: 0 3px; border: 1px solid rgba(182,244,221,.22); border-radius: 6px; color: var(--mint); font-size: 10px; background: rgba(15, 40, 43, .45); }
+    .control { position: absolute; z-index: 4; bottom: clamp(28px, 5vw, 54px); left: 50%; transform: translateX(-50%); display: flex; gap: 9px; padding: 7px; border: 1px solid var(--line); border-radius: 16px; background: var(--glass); backdrop-filter: blur(16px); box-shadow: 0 12px 45px rgba(0,0,0,.2); }
+    button { appearance: none; border: 0; min-width: 42px; height: 38px; border-radius: 10px; color: #cbe9df; background: rgba(255,255,255,.045); font: inherit; cursor: pointer; transition: background .2s, color .2s, transform .2s; }
+    button:hover { background: rgba(182,244,221,.13); color: white; }
+    button:active { transform: scale(.92); }
+    #gesture.active { color: #071d1a; background: var(--mint); box-shadow: 0 0 20px rgba(182,244,221,.26); }
+    #gesture:disabled { opacity: .6; cursor: wait; }
+    #music.active { color: #071d1a; background: var(--gold); box-shadow: 0 0 20px rgba(255,201,107,.24); }
+    .zoom-value { display: grid; place-items: center; min-width: 54px; color: #89b5aa; font-size: 11px; letter-spacing: .05em; }
+    .separator { width: 1px; height: 22px; align-self: center; background: var(--line); }
+    .legend { position: absolute; z-index: 3; bottom: 32px; left: clamp(22px, 5vw, 74px); color: rgba(172, 209, 200, .48); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; pointer-events: none; }
+    .hand-preview { position: absolute; z-index: 5; left: clamp(16px, 3vw, 34px); bottom: clamp(18px, 4vw, 42px); width: clamp(148px, 18vw, 218px); aspect-ratio: 4 / 3; display: none; overflow: hidden; border: 1px solid rgba(182,244,221,.38); border-radius: 14px; background: rgba(4, 17, 21, .82); box-shadow: 0 12px 34px rgba(0,0,0,.36), 0 0 24px rgba(80, 223, 167, .1); }
+    .hand-preview.visible { display: block; }
+    .hand-preview video { width: 100%; height: 100%; display: block; object-fit: cover; transform: scaleX(-1); opacity: .92; }
+    .hand-preview::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: 1px solid rgba(255,255,255,.08); border-radius: inherit; }
+    .hand-preview-label { position: absolute; z-index: 1; top: 8px; left: 9px; padding: 4px 6px; border-radius: 5px; color: #c9f5e5; background: rgba(5, 25, 28, .68); font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+    @media (max-width: 600px) { .status { display: none; } .headline { top: 13%; } .subtitle { font-size: 10px; } .hint { bottom: 105px; font-size: 10px; } .legend { display: none; } .hand-preview { bottom: 18px; width: 142px; border-radius: 11px; } .hand-preview-label { font-size: 8px; } }
+  </style>
+</head>
+<body>
+  <main class="scene" aria-label="可交互的圣诞树">
+    <canvas id="tree" aria-label="圣诞树，拖动旋转，捏合或滚轮缩放"></canvas>
+    <div class="vignette"></div>
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">✦</span><span>Winter studio / Interactive</span></div>
+      <div class="status off" id="gestureStatus"><i></i><span>gesture control off</span></div>
+    </header>
+    <section class="headline"><h1>Silent Night</h1><div class="subtitle">A little wonder, made for you</div></section>
+    <div class="hint" id="hint"><kbd>手掌移动</kbd> 上下左右控制　 <kbd>拇指 + 食指</kbd> 捏合缩放　·　鼠标触摸同样支持</div>
+    <div class="control" aria-label="缩放和重置控制">
+      <button id="minus" aria-label="缩小">−</button><span class="zoom-value" id="zoomValue">100%</span><button id="plus" aria-label="放大">＋</button>
+      <span class="separator"></span><button id="gesture" aria-label="开启摄像头手势控制" title="开启摄像头手势控制">☝</button><button id="music" aria-label="播放冬夜背景音乐" title="播放冬夜背景音乐">♫</button><button id="reset" aria-label="重置视角">↺</button>
+    </div>
+    <div class="legend">Christmas tree / gesture canvas</div>
+    <div class="hand-preview" id="handPreview" aria-label="手势摄像头预览"><span class="hand-preview-label">hand camera</span><video id="handVideo" playsinline muted></video></div>
+  </main>
+  <script>
+    (() => {
+      const canvas = document.getElementById('tree');
+      const ctx = canvas.getContext('2d');
+      const zoomLabel = document.getElementById('zoomValue');
+      const gestureButton = document.getElementById('gesture');
+      const musicButton = document.getElementById('music');
+      const gestureStatus = document.getElementById('gestureStatus');
+      const gestureStatusText = gestureStatus.querySelector('span');
+      const handVideo = document.getElementById('handVideo');
+      const handPreview = document.getElementById('handPreview');
+      const TAU = Math.PI * 2;
+      let W = 0, H = 0, dpr = 1, lastTime = 0;
+      let yaw = -0.28, pitch = -0.09, zoom = 1;
+      let velocityYaw = 0, velocityPitch = 0, pinching = false;
+      let gestureEnabled = false, handStream = null, hands = null, handBusy = false;
+      let handLoopId = 0, previousHand = null, previousPinch = null;
+      let audioContext = null, musicMaster = null, musicTimer = null, musicPlaying = false, musicNextTime = 0, musicStep = 0;
+      const pointers = new Map();
+      const seed = 7429;
+      const rand = (() => { let n = seed; return () => { n = (n * 1664525 + 1013904223) >>> 0; return n / 4294967296; }; })();
+      const foliage = [], branches = [], ornaments = [], lights = [], snowCaps = [], snow = [];
+      const gifts = [
+        { x: -.7, y: 1.72, z: .5, size: .22, color: '#cc6b58', ribbon: '#f4d276' },
+        { x: .67, y: 1.7, z: .38, size: .19, color: '#4f9e85', ribbon: '#f2b4a3' },
+        { x: .18, y: 1.78, z: -.68, size: .16, color: '#e5aa55', ribbon: '#8b5570' }
+      ];
+      const colors = ['#1f805e', '#267c5c', '#32916b', '#176048', '#5aae79', '#14513f'];
+
+      // Build a layered cone of needles. Every item is a 3D point projected on each frame.
+      for (let i = 0; i < 1650; i++) {
+        const y = -1.83 + rand() * 3.12;
+        const normalized = (y + 1.83) / 3.12;
+        const radius = .13 + normalized * 1.19;
+        const angle = rand() * TAU + y * 1.8;
+        const radial = radius * Math.pow(rand(), .42);
+        foliage.push({ x: Math.cos(angle) * radial, y, z: Math.sin(angle) * radial, size: .012 + rand() * .045, color: colors[(rand() * colors.length) | 0], alpha: .5 + rand() * .48 });
+      }
+      // Dark branch arms sit under the needles and give the crown a real internal structure.
+      for (let i = 0; i < 74; i++) {
+        const y = -.98 + rand() * 2.05, normalized = (y + 1.83) / 3.12;
+        const angle = rand() * TAU, outer = (.16 + normalized * 1.1) * (.76 + rand() * .22), inner = outer * (.1 + rand() * .18);
+        branches.push({
+          start: { x: Math.cos(angle) * inner, y: y + .035, z: Math.sin(angle) * inner },
+          end: { x: Math.cos(angle) * outer, y: y - .02 - rand() * .08, z: Math.sin(angle) * outer },
+          width: .012 + rand() * .018
+        });
+      }
+      // Snow rests on a few outer needles and adds a soft, tactile edge to each tier.
+      for (let i = 0; i < 92; i++) {
+        const y = -1.55 + rand() * 2.72, normalized = (y + 1.83) / 3.12;
+        const radius = (.13 + normalized * 1.19) * (.92 + rand() * .1), angle = rand() * TAU + y * 1.8;
+        snowCaps.push({ x: Math.cos(angle) * radius, y, z: Math.sin(angle) * radius, size: .012 + rand() * .026 });
+      }
+      // Small branch tips make the silhouette read clearly at every angle.
+      for (let i = 0; i < 46; i++) {
+        const y = -.2 + rand() * 2.18, radius = .45 + (y + .2) / 2.38 * .77, a = rand() * TAU;
+        foliage.push({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius, size: .035 + rand() * .035, color: '#65b985', alpha: .9 });
+      }
+      const baubles = [['#e98773', -.54, .55, .78], ['#f7c85c', .43, .11, .92], ['#85d7cd', -.9, .02, .42], ['#e8a8be', .72, -.55, .48], ['#e7c85c', -.24, -1.08, .3], ['#a8d9e8', .89, -.77, .18], ['#f28b5d', .16, .85, .94], ['#c68be8', -.62, -.93, .33]];
+      baubles.forEach(([color, x, y, z]) => ornaments.push({ color, x, y, z, r: .065 }));
+      const ornamentColors = ['#ef8f79', '#f5c85d', '#77cfc1', '#dca1e7', '#f0a1ad', '#94c9ef'];
+      for (let i = 0; i < 25; i++) {
+        const y = -1.38 + rand() * 2.45, normalized = (y + 1.83) / 3.12, radius = (.13 + normalized * 1.19) * (.83 + rand() * .12), angle = rand() * TAU + y;
+        ornaments.push({ color: ornamentColors[i % ornamentColors.length], x: Math.cos(angle) * radius, y, z: Math.sin(angle) * radius, r: .038 + rand() * .027 });
+      }
+      // A second, denser light strand gives the tree a warm inner glow.
+      const lightColors = ['rgb(255,211,110)', 'rgb(255,145,125)', 'rgb(160,232,210)', 'rgb(188,171,255)'];
+      for (let i = 0; i < 72; i++) {
+        const y = -1.55 + (i / 71) * 2.75, normalized = (y + 1.83) / 3.12, radius = (.13 + normalized * 1.19) * .94, angle = i / 71 * TAU * 3.05;
+        lights.push({ x: Math.cos(angle) * radius, y, z: Math.sin(angle) * radius, color: lightColors[i % lightColors.length], r: .018 + (i % 5 === 0 ? .012 : 0) });
+      }
+      for (let i = 0; i < 85; i++) snow.push({ x: rand(), y: rand(), r: .5 + rand() * 1.5, speed: .12 + rand() * .2, drift: rand() * TAU });
+      const skyStars = Array.from({ length: 58 }, () => ({ x: .04 + rand() * .92, y: .06 + rand() * .54, r: .35 + rand() * 1.35, phase: rand() * TAU }));
+
+      function resize() { dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; canvas.width = W * dpr; canvas.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+      addEventListener('resize', resize, { passive: true }); resize();
+
+      function project(p) {
+        const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+        const x1 = p.x * cy - p.z * sy, z1 = p.x * sy + p.z * cy;
+        const y1 = p.y * cp - z1 * sp, z2 = p.y * sp + z1 * cp;
+        const perspective = 1 / (1 + z2 * .14);
+        const scale = Math.min(W, H) * .235 * zoom;
+        return { x: W / 2 + x1 * scale * perspective, y: H * .54 + y1 * scale * perspective, z: z2, scale: perspective * scale };
+      }
+      function drawGlow(x, y, r, color, alpha) { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, color.replace(')', `,${alpha})`).replace('rgb', 'rgba')); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
+      function star(x, y, radius) { ctx.save(); ctx.translate(x, y); ctx.rotate(-.12); ctx.shadowColor = '#ffd879'; ctx.shadowBlur = radius * .8; ctx.fillStyle = '#ffd976'; ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? radius * .4 : radius; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); ctx.restore(); }
+      function drawMoon(now) {
+        const x = W * .14, y = H * .19, r = Math.min(W, H) * .085;
+        drawGlow(x, y, r * 2.5, 'rgb(179,228,218)', .08);
+        ctx.fillStyle = '#dff7e7'; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#0a222a'; ctx.beginPath(); ctx.arc(x + r * .36, y - r * .2, r * .88, 0, TAU); ctx.fill();
+        skyStars.forEach(point => { const twinkle = .45 + Math.sin(now / 1200 + point.phase) * .22; ctx.fillStyle = `rgba(221,250,241,${twinkle})`; ctx.beginPath(); ctx.arc(point.x * W, point.y * H, point.r, 0, TAU); ctx.fill(); });
+      }
+      function drawMountains() {
+        const base = H * .75;
+        ctx.fillStyle = '#0a2a31'; ctx.beginPath(); ctx.moveTo(0, base); ctx.lineTo(0, H * .58); ctx.lineTo(W * .13, H * .47); ctx.lineTo(W * .27, H * .62); ctx.lineTo(W * .44, H * .43); ctx.lineTo(W * .62, H * .6); ctx.lineTo(W * .78, H * .46); ctx.lineTo(W, H * .59); ctx.lineTo(W, base); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(161,220,205,.2)'; ctx.beginPath(); ctx.moveTo(0, H * .58); ctx.lineTo(W * .13, H * .47); ctx.lineTo(W * .2, H * .55); ctx.lineTo(W * .13, H * .51); ctx.lineTo(W * .07, H * .62); ctx.lineTo(0, H * .64); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(W * .44, H * .43); ctx.lineTo(W * .51, H * .57); ctx.lineTo(W * .44, H * .52); ctx.lineTo(W * .37, H * .59); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#d8f2e6'; ctx.globalAlpha = .14; ctx.beginPath(); ctx.moveTo(W * .78, H * .46); ctx.lineTo(W * .84, H * .58); ctx.lineTo(W * .76, H * .53); ctx.lineTo(W * .71, H * .61); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+      }
+      function drawReindeer(x, y, scale, flip, alpha, now) {
+        ctx.save(); ctx.translate(x, y); ctx.scale(flip ? -scale : scale, scale); ctx.globalAlpha = alpha;
+        ctx.fillStyle = 'rgba(3,18,20,.72)'; ctx.beginPath(); ctx.ellipse(0, .02, .75, .3, -.08, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(.48, -.1); ctx.quadraticCurveTo(.72, -.4, .62, -.72); ctx.lineTo(.42, -.9); ctx.lineTo(.77, -.84); ctx.quadraticCurveTo(.98, -.69, 1.02, -.38); ctx.lineTo(.75, .02); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.arc(.88, -.83, .25, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.moveTo(1.04, -.98); ctx.lineTo(1.28, -1.05); ctx.lineTo(1.08, -.79); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(3,18,20,.8)'; ctx.lineWidth = .09; ctx.lineCap = 'round'; [[-.43,.2,-.52,.78],[-.1,.22,-.04,.78],[.36,.18,.48,.76],[.58,.13,.72,.7]].forEach((leg, i) => { const step = Math.sin(now / 280 + i) * .08; ctx.beginPath(); ctx.moveTo(leg[0], leg[1]); ctx.lineTo(leg[2] + step, leg[3]); ctx.stroke(); });
+        ctx.beginPath(); ctx.moveTo(-.68,-.03); ctx.quadraticCurveTo(-1.03,-.27,-.94,-.47); ctx.stroke();
+        ctx.strokeStyle = 'rgba(3,18,20,.9)'; ctx.lineWidth = .055; ctx.beginPath(); ctx.moveTo(.81,-1.01); ctx.lineTo(.72,-1.42); ctx.moveTo(.78,-1.22); ctx.lineTo(.53,-1.39); ctx.moveTo(.76,-1.31); ctx.lineTo(.94,-1.51); ctx.moveTo(.72,-1.34); ctx.lineTo(.71,-1.58); ctx.stroke();
+        ctx.fillStyle = alpha > .8 ? '#db655d' : 'rgba(219,101,93,.65)'; ctx.beginPath(); ctx.arc(1.12, -.84, .045, 0, TAU); ctx.fill(); ctx.restore();
+      }
+      function drawSanta(x, y, scale, now) {
+        ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+        ctx.fillStyle = 'rgba(1,12,15,.35)'; ctx.beginPath(); ctx.ellipse(0, .57, .8, .13, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#743d39'; ctx.beginPath(); ctx.ellipse(-.7, -.16, .42, .5, -.25, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#c64c4b'; ctx.beginPath(); ctx.moveTo(-.45,.42); ctx.quadraticCurveTo(-.6,-.18,-.35,-.63); ctx.quadraticCurveTo(0,-.84,.4,-.58); ctx.quadraticCurveTo(.63,-.12,.45,.44); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#f3d26e'; ctx.fillRect(-.47,.08,.92,.09); ctx.fillStyle = '#f7d36b'; ctx.fillRect(-.08,.055,.16,.16);
+        ctx.fillStyle = '#302a2b'; ctx.beginPath(); ctx.ellipse(-.27,.57,.28,.11,0,0,TAU); ctx.ellipse(.28,.57,.28,.11,0,0,TAU); ctx.fill();
+        ctx.fillStyle = '#f1c29e'; ctx.beginPath(); ctx.arc(0,-.68,.31,0,TAU); ctx.fill();
+        ctx.fillStyle = '#f4f7ea'; ctx.beginPath(); ctx.moveTo(-.28,-.56); ctx.quadraticCurveTo(0,-.35,.3,-.57); ctx.quadraticCurveTo(.22,-.22,0,-.2); ctx.quadraticCurveTo(-.22,-.26,-.28,-.56); ctx.fill();
+        ctx.fillStyle = '#c94d4e'; ctx.beginPath(); ctx.moveTo(-.34,-.82); ctx.lineTo(-.08,-1.29); ctx.lineTo(.4,-.93); ctx.quadraticCurveTo(.1,-.88,-.34,-.82); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#eef7eb'; ctx.beginPath(); ctx.arc(.38,-.98,.11,0,TAU); ctx.fill(); ctx.fillRect(-.35,-.85,.7,.1);
+        ctx.strokeStyle = '#c64c4b'; ctx.lineWidth = .16; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(.34,-.33); ctx.lineTo(.7,-.1 + Math.sin(now / 450) * .06); ctx.stroke(); ctx.fillStyle = '#f4f6e9'; ctx.beginPath(); ctx.arc(.72,-.1,.11,0,TAU); ctx.fill();
+        ctx.restore();
+      }
+      function drawEnvironment(now) {
+        drawMoon(now); drawMountains();
+        const ground = ctx.createLinearGradient(0, H * .67, 0, H); ground.addColorStop(0, 'rgba(211,246,235,.2)'); ground.addColorStop(1, 'rgba(85,160,149,.04)'); ctx.fillStyle = ground; ctx.fillRect(0, H * .67, W, H * .33);
+        drawReindeer(W * .16, H * .73, Math.min(W, H) * .055, false, .9, now); drawReindeer(W * .29, H * .7, Math.min(W, H) * .026, false, .4, now + 190); drawReindeer(W * .78, H * .7, Math.min(W, H) * .021, true, .28, now + 360); drawSanta(W * .86, H * .74, Math.min(W, H) * .075, now);
+      }
+      function drawBranchLayers() {
+        const layers = [
+          { top: -1.72, bottom: -1.05, radius: .55, color: 'rgba(28,112,79,.48)' },
+          { top: -1.26, bottom: -.42, radius: .82, color: 'rgba(18,94,67,.55)' },
+          { top: -.7, bottom: .28, radius: 1.08, color: 'rgba(15,82,60,.58)' },
+          { top: -.03, bottom: .92, radius: 1.3, color: 'rgba(12,72,54,.62)' }
+        ];
+        layers.forEach(layer => {
+          const apex = project({ x: 0, y: layer.top, z: 0 });
+          ctx.beginPath(); ctx.moveTo(apex.x, apex.y);
+          for (let i = 0; i <= 30; i++) {
+            const a = i / 30 * TAU + yaw * .08, q = project({ x: Math.cos(a) * layer.radius, y: layer.bottom, z: Math.sin(a) * layer.radius });
+            ctx.lineTo(q.x, q.y);
+          }
+          ctx.closePath(); ctx.fillStyle = layer.color; ctx.fill();
+          ctx.strokeStyle = 'rgba(112,203,151,.18)'; ctx.lineWidth = 1; ctx.stroke();
+        });
+      }
+      function drawBranchTexture() {
+        branches.map(branch => ({ branch, start: project(branch.start), end: project(branch.end) })).sort((a, b) => a.start.z - b.start.z).forEach(({ branch, start, end }) => {
+          ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(5,47,35,.72)'; ctx.lineWidth = Math.max(1, branch.width * start.scale * 2.1);
+          ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(end.x, end.y); ctx.stroke();
+          ctx.strokeStyle = 'rgba(94,169,119,.24)'; ctx.lineWidth = Math.max(.5, branch.width * start.scale * .55);
+          ctx.beginPath(); ctx.moveTo(start.x, start.y - .4); ctx.lineTo(end.x, end.y - .4); ctx.stroke();
+        });
+      }
+      function drawGift(gift) {
+        const q = project(gift), size = gift.size * q.scale;
+        ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(yaw * .12);
+        ctx.fillStyle = gift.color; ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 8; ctx.fillRect(-size, -size * .68, size * 2, size * 1.42); ctx.shadowBlur = 0;
+        ctx.fillStyle = gift.ribbon; ctx.fillRect(-size * .12, -size * .68, size * .24, size * 1.42); ctx.fillRect(-size, -size * .18, size * 2, size * .2);
+        ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1; ctx.strokeRect(-size, -size * .68, size * 2, size * 1.42); ctx.restore();
+      }
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000 || .016, .04); lastTime = now;
+        yaw += velocityYaw * dt; pitch += velocityPitch * dt; velocityYaw *= Math.pow(.075, dt); velocityPitch *= Math.pow(.075, dt); pitch = Math.max(-.65, Math.min(.52, pitch));
+        ctx.clearRect(0, 0, W, H);
+        const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#071a22'); bg.addColorStop(.56, '#09252a'); bg.addColorStop(1, '#061116'); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+        const glow = ctx.createRadialGradient(W / 2, H * .49, 0, W / 2, H * .49, Math.min(W, H) * .48); glow.addColorStop(0, 'rgba(70,166,130,.16)'); glow.addColorStop(1, 'rgba(9,28,32,0)'); ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+        drawEnvironment(now);
+        // Falling snow is screen-space and remains calm while the tree rotates.
+        snow.forEach(s => { s.y = (s.y + s.speed * dt * .08) % 1; const x = (s.x + Math.sin(now / 2600 + s.drift) * .018) * W; const y = s.y * H; ctx.fillStyle = `rgba(221,250,241,${.12 + s.r / 18})`; ctx.beginPath(); ctx.arc(x, y, s.r, 0, TAU); ctx.fill(); });
+        const floor = ctx.createRadialGradient(W / 2, H * .84, 0, W / 2, H * .84, Math.min(W, H) * .35); floor.addColorStop(0, 'rgba(85,194,153,.24)'); floor.addColorStop(1, 'rgba(7,18,22,0)'); ctx.fillStyle = floor; ctx.fillRect(0, H * .67, W, H * .33);
+        drawBranchLayers();
+        drawBranchTexture();
+        // Back to front creates a readable depth cue from the point cloud.
+        const sorted = foliage.map(p => ({ p, q: project(p) })).sort((a, b) => a.q.z - b.q.z);
+        sorted.forEach(({ p, q }) => { const r = Math.max(1, p.size * q.scale * 1.22); ctx.globalAlpha = p.alpha * (.75 + .25 * (q.z + 1) / 2); ctx.fillStyle = p.color; ctx.beginPath(); ctx.ellipse(q.x, q.y, r * 1.35, r * .75, yaw * .2, 0, TAU); ctx.fill(); ctx.strokeStyle = q.z > 0 ? 'rgba(164,226,175,.26)' : 'rgba(3,43,32,.28)'; ctx.lineWidth = Math.max(.45, r * .13); ctx.beginPath(); ctx.moveTo(q.x - r * 1.05, q.y + r * .18); ctx.lineTo(q.x + r * 1.12, q.y - r * .2); ctx.stroke(); }); ctx.globalAlpha = 1;
+        const snowSorted = snowCaps.map(p => ({ p, q: project(p) })).sort((a, b) => a.q.z - b.q.z);
+        snowSorted.forEach(({ p, q }) => { const r = Math.max(1, p.size * q.scale); ctx.fillStyle = 'rgba(220,249,236,.72)'; ctx.beginPath(); ctx.ellipse(q.x, q.y, r * 2.5, r * .72, yaw * .2, 0, TAU); ctx.fill(); });
+        // Garland follows a loose spiral around the cone.
+        ctx.beginPath(); let started = false; for (let i = 0; i <= 100; i++) { const y = -1.4 + i / 100 * 2.45, radius = .2 + (y + 1.4) / 2.45 * 1.04, a = i / 100 * TAU * 2.15; const q = project({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius }); if (!started) { ctx.moveTo(q.x, q.y); started = true; } else ctx.lineTo(q.x, q.y); } ctx.strokeStyle = 'rgba(247,207,111,.62)'; ctx.lineWidth = 1.4; ctx.shadowColor = '#ffd46c'; ctx.shadowBlur = 7; ctx.stroke(); ctx.shadowBlur = 0;
+        ctx.beginPath(); started = false; for (let i = 0; i <= 100; i++) { const y = -1.22 + i / 100 * 2.12, radius = .25 + (y + 1.22) / 2.12 * .95, a = i / 100 * TAU * 2.15 + 1.2; const q = project({ x: Math.cos(a) * radius, y, z: Math.sin(a) * radius }); if (!started) { ctx.moveTo(q.x, q.y); started = true; } else ctx.lineTo(q.x, q.y); } ctx.strokeStyle = 'rgba(225,119,104,.56)'; ctx.lineWidth = 1.1; ctx.stroke();
+        lights.map(light => ({ light, q: project(light) })).sort((a, b) => a.q.z - b.q.z).forEach(({ light, q }) => { const r = Math.max(1.4, light.r * q.scale); drawGlow(q.x, q.y, r * 7, light.color, .13); ctx.fillStyle = light.color; ctx.shadowColor = light.color; ctx.shadowBlur = 8; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU); ctx.fill(); ctx.shadowBlur = 0; });
+        ornaments.map(o => ({ o, q: project(o) })).sort((a, b) => a.q.z - b.q.z).forEach(({ o, q }) => { const r = Math.max(3, o.r * q.scale); ctx.shadowColor = o.color; ctx.shadowBlur = 14; ctx.fillStyle = o.color; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU); ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(255,255,255,.72)'; ctx.beginPath(); ctx.arc(q.x - r * .32, q.y - r * .34, r * .2, 0, TAU); ctx.fill(); });
+        // Trunk and pot.
+        const trunkTop = project({ x: 0, y: 1.05, z: 0 }), trunkBottom = project({ x: 0, y: 1.5, z: 0 }); const bark = ctx.createLinearGradient(trunkTop.x - 10 * zoom, 0, trunkTop.x + 10 * zoom, 0); bark.addColorStop(0, '#5d3a2b'); bark.addColorStop(.45, '#a66a48'); bark.addColorStop(1, '#70432f'); ctx.fillStyle = bark; ctx.fillRect(trunkBottom.x - 10 * zoom, trunkTop.y, 20 * zoom, trunkBottom.y - trunkTop.y);
+        ctx.strokeStyle = 'rgba(57,31,24,.55)'; ctx.lineWidth = Math.max(1, zoom); for (let i = 0; i < 5; i++) { const x = trunkBottom.x - 7 * zoom + i * 3.5 * zoom; ctx.beginPath(); ctx.moveTo(x, trunkTop.y + 3 * zoom); ctx.lineTo(x + Math.sin(i * 4) * 2 * zoom, trunkBottom.y - 2 * zoom); ctx.stroke(); }
+        const pot = project({ x: 0, y: 1.58, z: 0 }); ctx.fillStyle = '#b06f51'; ctx.beginPath(); ctx.ellipse(pot.x, pot.y, 34 * zoom, 11 * zoom, 0, 0, TAU); ctx.fill(); ctx.fillStyle = '#8b4f3d'; ctx.fillRect(pot.x - 29 * zoom, pot.y, 58 * zoom, 25 * zoom); ctx.fillStyle = 'rgba(232,160,119,.26)'; ctx.fillRect(pot.x - 24 * zoom, pot.y + 5 * zoom, 48 * zoom, 2 * zoom); ctx.fillRect(pot.x - 21 * zoom, pot.y + 12 * zoom, 42 * zoom, 1.5 * zoom); ctx.beginPath(); ctx.ellipse(pot.x, pot.y + 25 * zoom, 29 * zoom, 8 * zoom, 0, 0, TAU); ctx.fill();
+        gifts.slice().sort((a, b) => project(a).z - project(b).z).forEach(drawGift);
+        const top = project({ x: 0, y: -1.98, z: 0 }); drawGlow(top.x, top.y, 68 * zoom, 'rgb(255,213,119)', .1); star(top.x, top.y, 25 * zoom);
+        zoomLabel.textContent = `${Math.round(zoom * 100)}%`; requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+
+      function setZoom(next) { zoom = Math.max(.72, Math.min(1.65, next)); }
+      function scheduleTone(frequency, when, duration, volume, type = 'sine') {
+        const oscillator = audioContext.createOscillator();
+        const envelope = audioContext.createGain();
+        oscillator.type = type; oscillator.frequency.setValueAtTime(frequency, when);
+        envelope.gain.setValueAtTime(.0001, when);
+        envelope.gain.exponentialRampToValueAtTime(volume, when + .045);
+        envelope.gain.exponentialRampToValueAtTime(.0001, when + duration);
+        oscillator.connect(envelope); envelope.connect(musicMaster);
+        oscillator.start(when); oscillator.stop(when + duration + .08);
+      }
+      function musicTick() {
+        if (!audioContext || !musicPlaying) return;
+        const melody = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880, 698.46, 523.25, 659.25, 783.99, 987.77, 880, 783.99, 659.25, 587.33];
+        const current = audioContext.currentTime;
+        while (musicNextTime < current + .65) {
+          const frequency = melody[musicStep % melody.length];
+          scheduleTone(frequency, musicNextTime, 1.05, .045, 'sine');
+          if (musicStep % 4 === 0) scheduleTone(frequency / 2, musicNextTime, 2.6, .018, 'triangle');
+          if (musicStep % 8 === 0) scheduleTone(frequency * 1.5, musicNextTime + .02, .7, .014, 'sine');
+          musicNextTime += .72; musicStep++;
+        }
+      }
+      async function startMusic() {
+        try {
+          if (!audioContext) {
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            musicMaster = audioContext.createGain(); musicMaster.gain.value = .0001; musicMaster.connect(audioContext.destination);
+          }
+          await audioContext.resume();
+          if (audioContext.state !== 'running') return;
+          musicMaster.gain.cancelScheduledValues(audioContext.currentTime); musicMaster.gain.setTargetAtTime(.13, audioContext.currentTime, .18);
+          musicPlaying = true; musicStep = 0; musicNextTime = audioContext.currentTime + .08; musicTick(); musicTimer = setInterval(musicTick, 220);
+          musicButton.classList.add('active'); musicButton.textContent = '🔇'; musicButton.setAttribute('aria-label', '关闭冬夜背景音乐');
+        } catch (error) {
+          musicButton.setAttribute('title', '当前浏览器不支持音频');
+        }
+      }
+      async function toggleMusic() {
+        if (musicPlaying) {
+          musicPlaying = false; clearInterval(musicTimer); musicTimer = null;
+          if (musicMaster && audioContext) musicMaster.gain.setTargetAtTime(.0001, audioContext.currentTime, .08);
+          musicButton.classList.remove('active'); musicButton.textContent = '♫'; musicButton.setAttribute('aria-label', '播放冬夜背景音乐');
+          if (audioContext && audioContext.state === 'running') await audioContext.suspend();
+          return;
+        }
+        await startMusic();
+      }
+      function setGestureStatus(state, text) {
+        gestureStatus.className = `status ${state}`;
+        gestureStatusText.textContent = text;
+      }
+      function loadScript(src) {
+        return new Promise((resolve, reject) => {
+          if (window.Hands) { resolve(); return; }
+          const script = document.createElement('script');
+          script.src = src; script.async = true;
+          script.onload = resolve; script.onerror = () => reject(new Error('hand model unavailable'));
+          document.head.appendChild(script);
+        });
+      }
+      function landmarkDistance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0)); }
+      function handleHandResults(results) {
+        const landmarks = results.multiHandLandmarks && results.multiHandLandmarks[0];
+        if (!landmarks) {
+          previousHand = null; previousPinch = null;
+          setGestureStatus('active', 'show your hand');
+          return;
+        }
+        setGestureStatus('active', 'gesture control on');
+        const palm = [0, 5, 9, 13, 17].reduce((point, index) => ({ x: point.x + landmarks[index].x / 5, y: point.y + landmarks[index].y / 5 }), { x: 0, y: 0 });
+        const palmSize = Math.max(.001, landmarkDistance(landmarks[5], landmarks[17]));
+        const pinchRatio = landmarkDistance(landmarks[4], landmarks[8]) / palmSize;
+        const point = previousHand ? { x: previousHand.x * .86 + palm.x * .14, y: previousHand.y * .86 + palm.y * .14 } : palm;
+        if (pinchRatio < .58) {
+          if (previousPinch !== null) setZoom(zoom + (pinchRatio - previousPinch) * .72);
+          previousPinch = pinchRatio; previousHand = point;
+          return;
+        }
+        previousPinch = null;
+        if (previousHand) {
+          const dx = point.x - previousHand.x, dy = point.y - previousHand.y;
+          if (Math.abs(dx) + Math.abs(dy) > .0045) {
+            yaw += dx * 1.35; pitch += dy * 1.05;
+            velocityYaw = dx * .42; velocityPitch = dy * .3;
+          }
+        }
+        previousHand = point;
+      }
+      async function handLoop() {
+        if (!gestureEnabled) return;
+        if (!handBusy && hands && handVideo.readyState >= 2) {
+          handBusy = true;
+          try { await hands.send({ image: handVideo }); } catch (error) { setGestureStatus('error', 'hand tracking error'); }
+          handBusy = false;
+        }
+        if (gestureEnabled) handLoopId = requestAnimationFrame(handLoop);
+      }
+      async function startGesture() {
+        if (gestureEnabled) { stopGesture(); return; }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          setGestureStatus('error', 'camera unavailable'); return;
+        }
+        gestureButton.disabled = true; setGestureStatus('loading', 'loading hand model');
+        try {
+          await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js');
+          hands = new window.Hands({ locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+          hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: .65, minTrackingConfidence: .6 });
+          hands.onResults(handleHandResults);
+          handStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+          handVideo.srcObject = handStream; await handVideo.play();
+          gestureEnabled = true; previousHand = null; previousPinch = null;
+          handPreview.classList.add('visible');
+          gestureButton.classList.add('active'); gestureButton.setAttribute('aria-label', '关闭摄像头手势控制');
+          setGestureStatus('active', 'show your hand'); handLoop();
+        } catch (error) {
+          if (handStream) handStream.getTracks().forEach(track => track.stop());
+          handStream = null; hands = null; setGestureStatus('error', 'camera permission needed');
+        } finally { gestureButton.disabled = false; }
+      }
+      function stopGesture() {
+        gestureEnabled = false; cancelAnimationFrame(handLoopId); previousHand = null; previousPinch = null;
+        if (handStream) handStream.getTracks().forEach(track => track.stop());
+        handStream = null; handVideo.srcObject = null; gestureButton.classList.remove('active');
+        handPreview.classList.remove('visible');
+        gestureButton.setAttribute('aria-label', '开启摄像头手势控制'); setGestureStatus('off', 'gesture control off');
+      }
+      canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.classList.add('dragging'); velocityYaw = velocityPitch = 0; });
+      canvas.addEventListener('pointermove', e => { if (!pointers.has(e.pointerId)) return; const old = pointers.get(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pointers.size >= 2) { const pts = [...pointers.values()]; const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y); if (!pinching) { canvas._pinch = dist; pinching = true; } else { setZoom(zoom + (dist - canvas._pinch) * .0025); canvas._pinch = dist; } return; } if (!pinching) { const dx = e.clientX - old.x, dy = e.clientY - old.y; yaw += dx * .0065; pitch += dy * .0045; velocityYaw = dx * .28; velocityPitch = dy * .17; } });
+      function endPointer(e) { pointers.delete(e.pointerId); if (pointers.size < 2) pinching = false; if (!pointers.size) canvas.classList.remove('dragging'); }
+      canvas.addEventListener('pointerup', endPointer); canvas.addEventListener('pointercancel', endPointer); canvas.addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom - e.deltaY * .001); }, { passive: false });
+      document.getElementById('minus').addEventListener('click', () => setZoom(zoom - .12)); document.getElementById('plus').addEventListener('click', () => setZoom(zoom + .12));
+      document.getElementById('reset').addEventListener('click', () => { yaw = -.28; pitch = -.09; zoom = 1; velocityYaw = velocityPitch = 0; });
+      gestureButton.addEventListener('click', startGesture);
+      musicButton.addEventListener('click', toggleMusic);
+      // Try immediately; browsers that block autoplay will start it after the first page interaction.
+      startMusic();
+      document.addEventListener('pointerdown', event => {
+        if (!musicPlaying && !event.target.closest('#music')) startMusic();
+      }, { passive: true });
+      addEventListener('beforeunload', stopGesture);
+    })();
+  </script>
+</body>
+</html>

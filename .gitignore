@@ -1,0 +1,5 @@
+.npm-cache/
+.npm-global/
+publish/
+*.zip
+
